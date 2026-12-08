@@ -1,0 +1,41 @@
+name: validate-docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check-markdown-and-links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify runbook and post-mortem structure and relative links
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re, sys
+
+          root = Path(".")
+          runbooks = sorted((root / "runbooks").glob("*.md"))
+          postmortems = sorted((root / "postmortems").glob("*.md"))
+          assert len(runbooks) >= 3, f"Expected >=3 runbooks, got {len(runbooks)}"
+          assert len(postmortems) >= 3, f"Expected >=3 postmortems, got {len(postmortems)}"
+
+          missing = []
+          for md in [root / "README.md", *runbooks, *postmortems]:
+              text = md.read_text(encoding="utf-8")
+              assert len(text.strip()) > 200, f"{md} looks empty"
+              for target in re.findall(r"\[[^\]]+\]\(([^)]+)\)", text):
+                  if target.startswith(("http://", "https://", "#")):
+                      continue
+                  resolved = (md.parent / target.split("#")[0]).resolve()
+                  if not resolved.exists():
+                      missing.append(f"{md}: broken link -> {target}")
+
+          if missing:
+              print("\n".join(missing))
+              sys.exit(1)
+          print(f"OK: {len(runbooks)} runbooks, {len(postmortems)} postmortems, 0 broken links.")
+          EOF
